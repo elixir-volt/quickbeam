@@ -853,6 +853,65 @@ defmodule QuickBEAM.WASMTest do
         """)
     end
 
+    test "zero-parameter exports ignore extra arguments", %{rt: rt} do
+      {:ok, true} =
+        QuickBEAM.eval(rt, """
+          const bytes = new Uint8Array([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+            0x03, 0x02, 0x01, 0x00,
+            0x07, 0x07, 0x01, 0x03, 0x72, 0x75, 0x6e, 0x00, 0x00,
+            0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b
+          ]);
+          const {instance} = await WebAssembly.instantiate(bytes);
+          instance.exports.run(instance) === undefined;
+        """)
+    end
+
+    test "exports ignore extra arguments without converting them", %{rt: rt} do
+      {:ok, 42} =
+        QuickBEAM.eval(rt, """
+          const {instance} = await WebAssembly.instantiate(#{@wasm_js_bytes});
+          instance.exports.add(40, 2, Symbol());
+        """)
+    end
+
+    test "missing and explicit undefined i32 arguments become zero", %{rt: rt} do
+      {:ok, [42, 0, 2]} =
+        QuickBEAM.eval(rt, """
+          const {instance} = await WebAssembly.instantiate(#{@wasm_js_bytes});
+          [instance.exports.add(42), instance.exports.add(), instance.exports.add(undefined, 2)];
+        """)
+    end
+
+    test "missing f32 and f64 arguments become NaN", %{rt: rt} do
+      {:ok, [true, true]} =
+        QuickBEAM.eval(rt, """
+          const f32Bytes = new Uint8Array([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x06, 0x01, 0x60, 0x01, 0x7d, 0x01, 0x7d,
+            0x03, 0x02, 0x01, 0x00,
+            0x07, 0x06, 0x01, 0x02, 0x69, 0x64, 0x00, 0x00,
+            0x0a, 0x06, 0x01, 0x04, 0x00, 0x20, 0x00, 0x0b
+          ]);
+          const {instance: f32Inst} = await WebAssembly.instantiate(f32Bytes);
+          const f64Bytes = new Uint8Array([#{Enum.join(:binary.bin_to_list(@add_f64_wasm), ", ")}]);
+          const {instance: f64Inst} = await WebAssembly.instantiate(f64Bytes);
+          [Number.isNaN(f32Inst.exports.id()), Number.isNaN(f64Inst.exports.addf64(1.5))];
+        """)
+    end
+
+    test "missing i64 arguments throw TypeError", %{rt: rt} do
+      {:error, err} =
+        QuickBEAM.eval(rt, """
+          const bytes = new Uint8Array([#{Enum.join(:binary.bin_to_list(@add_i64_wasm), ", ")}]);
+          const {instance} = await WebAssembly.instantiate(bytes);
+          instance.exports.add64(40n);
+        """)
+
+      assert err.name == "TypeError"
+    end
+
     # The tests below prove the JS `WebAssembly.instantiate` path honors the
     # runtime/pool `:wasm_stack_size` by reusing the `add` guest above
     # (`@wasm_js_bytes`): a tiny operand stack makes its very first call overflow,

@@ -462,12 +462,14 @@ function buildExports(
 }
 
 function encodeArgs(args: unknown[], params: ValueType[]): unknown[] {
-  if (params.length > 0 && args.length !== params.length) {
-    throw new TypeError(`Expected ${params.length} arguments, got ${args.length}`)
-  }
-
-  if (params.length === 0) return args
-  return args.map((arg, index) => encodeScalar(arg, params[index]))
+  return params.map((type, index) => {
+    const arg = args[index]
+    if (arg === undefined) {
+      if (type === 'i32') return 0
+      if (type === 'f32' || type === 'f64') return NaN
+    }
+    return encodeScalar(arg, type)
+  })
 }
 
 function encodeScalar(value: unknown, type: ValueType): unknown {
